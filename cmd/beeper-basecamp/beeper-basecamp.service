@@ -1,0 +1,19 @@
+[Unit]
+Description=Basecamp private Pings for Beeper
+ConditionPathExists=%h/.local/state/beeper-basecamp/selection
+
+[Service]
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin
+Environment=BASECAMP_CACHE_ENABLED=false
+WorkingDirectory=%h/.local/state/beeper-basecamp
+ExecStart=%h/.local/bin/beeper-basecamp -c config.yaml
+Restart=on-failure
+RestartSec=45
+NoNewPrivileges=yes
+PrivateTmp=yes
+UMask=0077
+StandardOutput=null
+StandardError=null
+
+[Install]
+WantedBy=default.target

@@ -1,4 +1,4 @@
-name: Check Gmail bridge
+name: Check Beeper bridges
 on: [push, pull_request]
 permissions:
   contents: read
@@ -18,3 +18,6 @@ jobs:
       - run: go vet -tags goolm ./...
       - run: go build -trimpath -tags goolm -o beeper-gmail .
       - run: ./beeper-gmail --version
+      - run: go build -trimpath -tags goolm -o beeper-basecamp ./cmd/beeper-basecamp
+      - run: ./beeper-basecamp --version
+      - run: python3 cmd/beeper-basecamp/test_sign_in.py

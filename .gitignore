@@ -16,3 +16,7 @@ refresh-token
 *.key
 *.test
 coverage.out
+/beeper-basecamp
+selection
+connect-owner
+__pycache__/
