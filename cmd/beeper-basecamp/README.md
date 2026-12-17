@@ -8,7 +8,7 @@ The bridge imports up to 15 recent messages per active Ping when it first sees i
 
 This is a separate Linux program. Gmail is optional. Use one workspace, one Beeper owner and a fresh Beeper registration. You need a desktop browser for sign-in, an existing Beeper account and a computer that stays awake.
 
-The dedicated Basecamp CLI profile requests **full access** so you can reply. That grants more access than Pings alone. The bridge uses the profile and private Ping endpoints. It checks your identity and the current conversation before sending. The CLI handles authorization and refresh. Keep the desktop keyring available. Without it the CLI may store credentials in a user-only file.
+The dedicated Basecamp CLI profile requests **full access** so you can reply. That grants more access than Pings alone. The bridge uses the profile and private Ping endpoints. It checks your identity and compares the Basecamp participants with Beeper room members before sending. If they differ or the check fails, replies are blocked. Check the Ping in Basecamp before trying again. The CLI handles authorization and refresh. Keep the desktop keyring available. Without it the CLI may store credentials in a user-only file.
 
 Only continue if you want all active Pings in that workspace copied into Beeper. Encryption is required. The homeserver can see metadata such as names and numeric IDs. Keep the chats private. Read the [privacy notes](../../SECURITY.md#basecamp) first.
 
@@ -66,7 +66,7 @@ systemctl --user enable --now beeper-basecamp.service
 systemctl --user status beeper-basecamp.service
 ```
 
-Check for your private Pings in Beeper. The service runs under your Linux user and may stop when you log out. It discards terminal logs for privacy. If sign-in expires, stop the service, repeat step 2 with the same account and restart the service. Keep the existing config, registration and database.
+Check for your private Pings in Beeper. The service runs under your Linux user and may stop when you log out. It discards terminal logs for privacy. If sign-in expires and automatic renewal fails, stop the service and run `"$HOME/.local/bin/basecamp" --profile beeper-pings auth login --local --scope full`. Repeat step 2 with the same account and restart the service. Keep the existing config, registration and database.
 
 ## Disconnect
 

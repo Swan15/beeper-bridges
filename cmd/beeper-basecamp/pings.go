@@ -16,6 +16,7 @@ import (
 	"maunium.net/go/mautrix/bridgev2/networkid"
 	"maunium.net/go/mautrix/bridgev2/simplevent"
 	"maunium.net/go/mautrix/event"
+	"maunium.net/go/mautrix/id"
 )
 
 func (c *client) user(id int64) networkid.UserID {
@@ -134,6 +135,52 @@ func (p ping) audience() string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprint(ids, p.Title, p.Links.Lines))))
 }
 
+// bridgev2 can acknowledge a chat update even when individual membership
+// changes failed. Check actual membership before trusting a changed audience
+// and again before sending, including after a restart.
+func (c *client) checkMembers(ctx context.Context, room id.RoomID, p ping) error {
+	if room == "" {
+		return errors.New("missing Beeper room")
+	}
+	br := c.login.Bridge
+	members, err := br.Matrix.GetMembers(ctx, room)
+	if err != nil {
+		return errors.New("could not check Beeper participants")
+	}
+	expected := make(map[id.UserID]bool)
+	for _, person := range p.People {
+		if person.ID <= 0 {
+			return errors.New("invalid Ping participant")
+		}
+		if person.ID != c.me {
+			expected[br.Matrix.FormatGhostMXID(c.user(person.ID))] = true
+		}
+	}
+	mismatch := errors.New("Beeper participants do not match this Ping, check Basecamp before replying")
+	if len(expected) == 0 {
+		return mismatch
+	}
+	self := br.Matrix.FormatGhostMXID(c.user(c.me))
+	for user, member := range members {
+		if user == c.cfg.Owner || user == br.Bot.GetMXID() || user == self {
+			continue
+		}
+		if member == nil || member.Membership == event.MembershipInvite {
+			return mismatch
+		}
+		if member.Membership == event.MembershipJoin {
+			if !expected[user] {
+				return mismatch
+			}
+			delete(expected, user)
+		}
+	}
+	if len(expected) != 0 {
+		return mismatch
+	}
+	return nil
+}
+
 func (c *client) refreshChat(ctx context.Context, p ping) error {
 	kv := c.login.Bridge.DB.KV
 	last, err := kv.GetWithError(ctx, p.audienceKey())
@@ -150,6 +197,13 @@ func (c *client) refreshChat(ctx context.Context, p ping) error {
 		})
 		if !res.Success || res.Queued || res.Ignored {
 			return errors.New("could not refresh Ping participants")
+		}
+		room, err := c.login.Bridge.DB.Portal.GetByKey(ctx, networkid.PortalKey{ID: p.key(), Receiver: c.login.ID})
+		if err != nil || room == nil {
+			return errors.New("could not verify refreshed Ping room")
+		}
+		if err := c.checkMembers(ctx, room.MXID, p); err != nil {
+			return err
 		}
 	}
 	return kv.SetWithError(ctx, p.audienceKey(), p.audience())
@@ -289,6 +343,9 @@ func (c *client) HandleMatrixMessage(ctx context.Context, m *b.MatrixMessage) (*
 		}
 		if c.login.Bridge.DB.KV.Get(ctx, p.audienceKey()) != p.audience() {
 			return nil, errors.New("the Ping participants or title changed, check the updated chat before replying")
+		}
+		if err := c.checkMembers(ctx, m.Portal.MXID, p); err != nil {
+			return nil, err
 		}
 		var sent line
 		if err := c.call(ctx, path, &data, &sent); err != nil || sent.ID <= 0 {

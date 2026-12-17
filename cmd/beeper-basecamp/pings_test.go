@@ -24,10 +24,12 @@ import (
 // Only the homeserver and Basecamp endpoints are replaced.
 type localMatrix struct {
 	b.MatrixConnector
-	bot   *localIntent
-	rooms []*mautrix.ReqCreateRoom
-	sends []networkid.MessageID
-	fail  error
+	members       map[id.UserID]*event.MemberEventContent
+	membershipErr error
+	bot           *localIntent
+	rooms         []*mautrix.ReqCreateRoom
+	sends         []networkid.MessageID
+	fail          error
 }
 type localIntent struct {
 	b.MatrixAPI
@@ -192,7 +194,7 @@ func TestReply(t *testing.T) {
 	var posts []post
 	user := int64(9)
 	active := true
-	c, _ := fixture(t, func(ctx context.Context, url string, data *post, out any) error {
+	c, matrix := fixture(t, func(ctx context.Context, url string, data *post, out any) error {
 		switch url {
 		case "my/profile.json":
 			out.(*person).ID = user
@@ -208,7 +210,7 @@ func TestReply(t *testing.T) {
 		}
 		return nil
 	})
-	p := &b.Portal{Portal: &database.Portal{PortalKey: networkid.PortalKey{ID: "12", Receiver: c.identity()}}}
+	p := &b.Portal{Portal: &database.Portal{MXID: "!ping:test.local", PortalKey: networkid.PortalKey{ID: "12", Receiver: c.identity()}}}
 	m := &b.MatrixMessage{ReplyTo: &database.Message{Room: p.PortalKey, ID: "12_104"}}
 	m.Event = &event.Event{ID: "$original", Sender: c.cfg.Owner}
 	m.Content = &event.MessageEventContent{MsgType: event.MsgText, Body: "test"}
@@ -224,6 +226,23 @@ func TestReply(t *testing.T) {
 	ping := samplePing()
 	kv := c.login.Bridge.DB.KV
 	kv.Set(t.Context(), ping.audienceKey(), ping.audience())
+	// A stored audience is insufficient if Matrix failed to apply a member change.
+	matrix.members = map[id.UserID]*event.MemberEventContent{
+		c.cfg.Owner:     {Membership: event.MembershipJoin},
+		matrix.bot.mxid: {Membership: event.MembershipJoin},
+	}
+	send(false)
+	sam := matrix.FormatGhostMXID(c.user(8))
+	matrix.members[sam] = &event.MemberEventContent{Membership: event.MembershipInvite}
+	send(false)
+	matrix.members[sam].Membership = event.MembershipJoin
+	matrix.membershipErr = errors.New("members unavailable")
+	send(false)
+	matrix.membershipErr = nil
+	extra := matrix.FormatGhostMXID(c.user(10))
+	matrix.members[extra] = &event.MemberEventContent{Membership: event.MembershipJoin}
+	send(false)
+	matrix.members[extra].Membership = event.MembershipLeave
 	send(true)
 	send(true)
 	ping.People[0].ID++
@@ -261,5 +280,30 @@ func (m *localMatrix) GetPowerLevels(context.Context, id.RoomID) (*event.PowerLe
 	return &event.PowerLevelsEventContent{Users: map[id.UserID]int{m.bot.mxid: 100}}, nil
 }
 func (m *localMatrix) GetMembers(context.Context, id.RoomID) (map[id.UserID]*event.MemberEventContent, error) {
-	return map[id.UserID]*event.MemberEventContent{"@owner:beeper.com": {Membership: event.MembershipJoin}}, nil
+	return m.members, m.membershipErr
+}
+
+func TestChangedGroupNeedsMatchingMembers(t *testing.T) {
+	c, matrix := fixture(t, nil)
+	p := samplePing()
+	p.People = append(p.People, person{ID: 10, Name: "Jo"})
+	matrix.members = map[id.UserID]*event.MemberEventContent{
+		c.cfg.Owner:                       {Membership: event.MembershipJoin},
+		matrix.bot.mxid:                   {Membership: event.MembershipJoin},
+		matrix.FormatGhostMXID(c.user(8)): {Membership: event.MembershipJoin},
+	}
+	check := func(want bool) {
+		t.Helper()
+		if err := c.checkMembers(t.Context(), "!group:test.local", p); (err == nil) != want {
+			t.Fatalf("expected matching group %v, got %v", want, err)
+		}
+	}
+	check(false)
+	jo := matrix.FormatGhostMXID(c.user(10))
+	matrix.members[jo] = &event.MemberEventContent{Membership: event.MembershipJoin}
+	check(true)
+	p.People = p.People[:1]
+	check(false)
+	matrix.members[jo].Membership = event.MembershipLeave
+	check(true)
 }
