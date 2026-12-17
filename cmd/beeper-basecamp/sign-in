@@ -1,0 +1,73 @@
+#!/usr/bin/python3
+"""Authorize a dedicated Basecamp CLI profile on the local desktop."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+os.umask(0o077)
+os.environ["BASECAMP_CACHE_ENABLED"] = "false"
+home = Path.home()
+state = home / ".local/state/beeper-basecamp"
+state.mkdir(mode=0o700, parents=True, exist_ok=True)
+os.chdir(state)
+cli = str(home / ".local/bin/basecamp")
+profile = "beeper-pings"
+
+
+def query(*args):
+    result = subprocess.run([cli, "--profile", profile, "--json", "--quiet", *args],
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    if result.returncode:
+        return None
+    return json.loads(result.stdout)
+
+
+def setup():
+    print("Basecamp Pings for Beeper\nSign in with your own Basecamp account. Full access lets you reply.")
+    status = query("auth", "status")
+    if not status or not status.get("authenticated") or status.get("scope") == "read":
+        args = ["profile", "create", profile] if status is None else ["--profile", profile, "auth", "login"]
+        if subprocess.call([cli, *args, "--local", "--scope", "full"]):
+            return "Sign-in did not finish. Run sign-in again to retry."
+    status = query("auth", "status") or {}
+    if not status.get("authenticated"):
+        return "Could not confirm Basecamp sign-in."
+    if status.get("scope") == "read":
+        return "Basecamp only granted read access. Approve full access to reply."
+    accounts = query("accounts", "list")
+    if not accounts:
+        return "Could not list Basecamp accounts."
+    for i, account in enumerate(accounts, 1):
+        print(i, ''.join(c for c in account["name"] if c.isprintable()))
+    choice = "1" if len(accounts) == 1 else input("Which account should Beeper use? Enter its number: ").strip()
+    if not choice.isdecimal() or not 1 <= int(choice) <= len(accounts):
+        return "No account selected."
+    account = str(int(accounts[int(choice)-1]["id"]))
+    def get(path):
+        return query("--account", account, "api", "get", path)
+    me = get("my/profile.json")
+    if not me or me.get("personable_type") == "Agent" or not me.get("id"):
+        return "Could not confirm a personal profile."
+    selection = account + " " + str(int(me["id"])) + "\n"
+    pin = state / "selection"
+    if pin.exists() and pin.read_text() != selection:
+        return "This bridge is already paired with a different account."
+    pings = get("circles.json")
+    if not isinstance(pings, list):
+        return "Basecamp could not list your private Pings. Check access with your account owner."
+    if not pin.exists():
+        with pin.open("x") as f:
+            f.write(selection)
+    print(f"Sign-in complete. Found {len(pings)} private Pings. No message was sent.")
+
+
+try:
+    sys.exit(setup())
+except (KeyboardInterrupt, EOFError):
+    sys.exit("Sign-in cancelled.")
+except FileNotFoundError:
+    sys.exit("Check that Basecamp CLI is installed at ~/.local/bin/basecamp.")
+except (OSError, ValueError, KeyError, TypeError):
+    sys.exit("Could not complete sign-in. Check the CLI version and private directory.")
