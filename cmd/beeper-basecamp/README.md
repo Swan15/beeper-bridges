@@ -2,7 +2,7 @@
 
 Bring existing one-to-one and group [Basecamp Pings](https://github.com/basecamp/bc-api/blob/master/sections/pings.md) into Beeper. Each active Ping gets a private chat. **Sending text in that chat immediately posts it to Basecamp as you.** Use Reply on a specific message to quote it.
 
-The bridge imports up to 15 recent messages per active Ping when it first sees it. It checks for changes about 45 seconds after each pass and catches up after downtime. Uploads link back to Basecamp. Project Campfires, message boards, new conversations, file transfers, edits and deletions are outside this version. If delivery is uncertain, check the Ping in Basecamp before retrying.
+The bridge imports up to 15 recent messages per active Ping when it first sees it. It checks for changes about 45 seconds after each pass and catches up after downtime. If Beeper ignores a message three times, the bridge skips it. Check Basecamp for complete history. Uploads link back to Basecamp. Project Campfires, message boards, new conversations, file transfers, edits and deletions are outside this version. If delivery is uncertain, check the Ping in Basecamp before retrying.
 
 ## Before signing in
 

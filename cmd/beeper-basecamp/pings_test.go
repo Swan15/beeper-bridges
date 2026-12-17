@@ -24,13 +24,10 @@ import (
 // Only the homeserver and Basecamp endpoints are replaced.
 type localMatrix struct {
 	b.MatrixConnector
-	bot     *localIntent
-	rooms   []*mautrix.ReqCreateRoom
-	sends   []networkid.MessageID
-	edits   []id.EventID
-	uploads []id.RoomID
-	images  []*event.MessageEventContent
-	fail    error
+	bot   *localIntent
+	rooms []*mautrix.ReqCreateRoom
+	sends []networkid.MessageID
+	fail  error
 }
 type localIntent struct {
 	b.MatrixAPI
@@ -60,15 +57,9 @@ func (i *localIntent) CreateRoom(_ context.Context, req *mautrix.ReqCreateRoom) 
 	i.matrix.rooms = append(i.matrix.rooms, req)
 	return id.RoomID(fmt.Sprintf("!room%d:test.local", len(i.matrix.rooms))), nil
 }
-func (i *localIntent) SendMessage(_ context.Context, _ id.RoomID, _ event.Type, content *event.Content, extra *b.MatrixSendExtra) (*mautrix.RespSendEvent, error) {
+func (i *localIntent) SendMessage(_ context.Context, _ id.RoomID, _ event.Type, _ *event.Content, extra *b.MatrixSendExtra) (*mautrix.RespSendEvent, error) {
 	m := i.matrix
 	msg := extra.MessageMeta.ID
-	if body, ok := content.Parsed.(*event.MessageEventContent); ok && body.NewContent != nil && body.RelatesTo != nil && body.RelatesTo.Type == event.RelReplace {
-		m.edits = append(m.edits, body.RelatesTo.EventID)
-	}
-	if body, ok := content.Parsed.(*event.MessageEventContent); ok && body.MsgType == event.MsgImage {
-		m.images = append(m.images, body)
-	}
 	m.sends = append(m.sends, msg)
 	if msg == "12_101" && m.fail != nil {
 		return nil, m.fail

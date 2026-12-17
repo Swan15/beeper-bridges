@@ -53,6 +53,14 @@ print(json.dumps(result))
         self.assertNotEqual(self.run_script().returncode, 0)
         self.assertEqual(self.pin.read_text(), "7 10\n")
 
+    def test_shared_directory(self):
+        self.state.mkdir(parents=True)
+        self.state.chmod(0o755)
+        result = self.run_script()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("private state directory", result.stderr)
+        self.assertFalse(self.pin.exists())
+
     def test_read_only(self):
         self.assertNotEqual(self.run_script("read").returncode, 0)
         self.assertFalse(self.pin.exists())
